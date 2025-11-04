@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Stego Secure — Embed & Extract (AES-GCM, PBKDF2)</title>
+<style>
+  :root{font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial; color:#111}
+  body{margin:0;background:#f6f8fb;display:flex;align-items:flex-start;justify-content:center;padding:28px}
+  .wrap{max-width:980px;width:100%;background:#fff;border-radius:12px;padding:22px;box-shadow:0 8px 30px rgba(15,23,42,.08)}
+  h1{margin:0 0 6px;font-size:20px}
+  p.lead{margin:0 0 18px;color:#444}
+  .row{display:flex;gap:18px}
+  .col{flex:1}
+  label{display:block;font-size:13px;color:#333;margin-bottom:6px}
+  input[type="file"]{display:block}
+  input[type="text"], input[type="password"], input[type="number"]{
+    width:100%;padding:8px 10px;border:1px solid #e3e7ee;border-radius:6px;font-size:14px
+  }
+  button{background:#0b6cff;color:#fff;border:0;padding:10px 14px;border-radius:8px;font-weight:600;cursor:pointer}
+  button.ghost{background:#fff;color:#0b6cff;border:1px solid #cfe0ff}
+  .panel{background:#fbfdff;padding:12px;border-radius:8px;border:1px solid #eef4ff;margin-bottom:12px}
+  .small{font-size:13px;color:#666}
+  .footer{margin-top:12px;font-size:13px;color:#666}
+  .status{margin-top:12px;padding:10px;border-radius:8px;background:#f3f7ff;color:#0b3c88}
+  .error{background:#fff0f0;color:#8b0000;border:1px solid #ffd4d4;padding:10px}
+  .success{background:#f0fff4;color:#006a2e;border:1px solid #c8f7d0;padding:10px}
+  .tabs{display:flex;gap:8px;margin-bottom:12px}
+  .tab{padding:8px 12px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+  .tab.active{background:#0b6cff;color:#fff}
+  .meta{font-size:13px;color:#444;margin-top:8px}
+  pre{background:#0b1726;color:#fff;padding:10px;border-radius:8px;overflow:auto}
+  .progress{height:10px;background:#e9f0ff;border-radius:10px;overflow:hidden;margin-top:8px}
+  .progress > i{display:block;height:100%;background:#0b6cff;width:0%}
+  .note{font-size:13px;color:#666;margin-top:8px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Stego Secure — Embed &amp; Extract</h1>
+    <p class="lead">Встраивание файлов в PNG (LSB) с шифрованием AES-GCM и PBKDF2. Всё в браузере — без серверов.</p>
+
+    <div class="tabs">
+      <div class="tab active" id="tab-encode">Встраивание</div>
+      <div class="tab" id="tab-decode">Извлечение</div>
+    </div>
+
+    <div id="encode-area">
+      <div class="panel">
+        <div class="row">
+          <div class="col">
+            <label>Исходное изображение (PNG)</label>
+            <input id="cover-file" type="file" accept="image/png,image/*">
+            <div class="small note">Рекомендуется PNG большого разрешения (FullHD или выше).</div>
+          </div>
+          <div class="col">
+            <label>Файл для встраивания</label>
+            <input id="secret-file" type="file">
+            <div class="small note">Любой файл (архив, doc, rar и т.д.).</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="row">
+          <div class="col">
+            <label>Пароль (для шифрования)</label>
+            <input id="enc-password" type="password" placeholder="Введите надёжный пароль">
+          </div>
+          <div class="col">
+            <label>Итерации PBKDF2</label>
+            <input id="kdf-iter" type="number" value="200000" min="1000" step="1000">
+            <div class="small">Больше = безопаснее, но медленнее. По умолчанию 200000.</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="row">
+          <div class="col" style="display:flex;align-items:flex-end;gap:10px">
+            <button id="encode-btn">Встраивать</button>
+            <button id="estimate-btn" class="ghost">Оценить вместимость</button>
+            <div id="cap-info" class="meta"></div>
+          </div>
+        </div>
+
+        <div id="encode-status" class="status" style="display:none"></div>
+      </div>
+    </div>
+
+    <div id="decode-area" style="display:none">
+      <div class="panel">
+        <div class="row">
+          <div class="col">
+            <label>Stego-изображение (hidden.png)</label>
+            <input id="stego-file" type="file" accept="image/png,image/*">
+          </div>
+          <div class="col">
+            <label>Пароль для расшифровки</label>
+            <input id="dec-password" type="password" placeholder="Введите пароль">
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="row">
+          <div class="col" style="display:flex;align-items:flex-end;gap:10px">
+            <button id="decode-btn">Извлечь</button>
+            <div id="decode-status" class="status" style="display:none"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div class="note">Инструкция: загрузите PNG (cover), выберите файл, введите пароль → «Встраивать». Скачайте полученный PNG. Для извлечения — загрузите скрытую картинку и введите пароль.</div>
+      <div style="margin-top:8px" class="note">Этот инструмент работает в браузере и не отправляет данные на сервер.</div>
+    </div>
+  </div>
+
+<script>
+/*  Stego Secure — client-side
+    - PBKDF2 (SHA-256) -> key
+    - AES-GCM (nonce 12 bytes)
+    - store salt(16) + nonce(12) + ciphertext(with tag appended)
+    - header: 4-byte filename length (big-endian) + filename bytes + 8-byte encrypted-length (big-endian)
+    - payload = header + enc_blob
+    - embed payload bits into LSB of RGB channels (canvas ImageData: RGBA)
+*/
+
+const tabEncode = document.getElementById('tab-encode');
+const tabDecode = document.getElementById('tab-decode');
+const encodeArea = document.getElementById('encode-area');
+const decodeArea = document.getElementById('decode-area');
+
+tabEncode.addEventListener('click', ()=>{ tabEncode.classList.add('active'); tabDecode.classList.remove('active'); encodeArea.style.display='block'; decodeArea.style.display='none'; });
+tabDecode.addEventListener('click', ()=>{ tabDecode.classList.add('active'); tabEncode.classList.remove('active'); encodeArea.style.display='none'; decodeArea.style.display='block'; });
+
+const coverFileEl = document.getElementById('cover-file');
+const secretFileEl = document.getElementById('secret-file');
+const encPassEl = document.getElementById('enc-password');
+const kdfIterEl = document.getElementById('kdf-iter');
+const encodeBtn = document.getElementById('encode-btn');
+const estimateBtn = document.getElementById('estimate-btn');
+const capInfo = document.getElementById('cap-info');
+const encodeStatus = document.getElementById('encode-status');
+
+const stegoFileEl = document.getElementById('stego-file');
+const decPassEl = document.getElementById('dec-password');
+const decodeBtn = document.getElementById('decode-btn');
+const decodeStatus = document.getElementById('decode-status');
+
+function ab2hex(buffer){
+  const a = new Uint8Array(buffer);
+  return Array.from(a).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+function concatUint8(arrays){
+  let total=0; arrays.forEach(a=>total+=a.byteLength);
+  const out = new Uint8Array(total);
+  let offset=0;
+  arrays.forEach(a=>{ out.set(new Uint8Array(a), offset); offset+=a.byteLength; });
+  return out;
+}
+
+async function deriveKey(password, salt, iterations){
+  const enc = new TextEncoder();
+  const passKey = await crypto.subtle.importKey('raw', enc.encode(password), {name:'PBKDF2'}, false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    {name:'PBKDF2', salt, iterations, hash:'SHA-256'},
+    passKey,
+    {name:'AES-GCM', length:256},
+    true,
+    ['encrypt','decrypt']
+  );
+  return key;
+}
+
+async function encryptWithPassword(plainBytes, password, iterations=200000){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await deriveKey(password, salt.buffer, iterations);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, plainBytes);
+  // store: salt(16) + iv(12) + ciphertext (which already contains tag)
+  return concatUint8([salt.buffer, iv.buffer, ct]);
+}
+
+async function decryptWithPassword(blobBytes, password, iterations=200000){
+  if (blobBytes.byteLength < 16+12+16) throw new Error('Encrypted blob too short');
+  const salt = blobBytes.slice(0,16);
+  const iv = blobBytes.slice(16,28);
+  const ct = blobBytes.slice(28);
+  const key = await deriveKey(password, salt, iterations);
+  try {
+    const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv: iv}, key, ct);
+    return new Uint8Array(plain);
+  } catch(e){
+    throw new Error('Wrong password or corrupted data');
+  }
+}
+
+function uint64ToBigEndianBytes(n){
+  // n is Number (safe up to 2^53-1). We'll store as 8 bytes big-endian.
+  const arr = new Uint8Array(8);
+  let v = BigInt(n);
+  for(let i=7;i>=0;i--){ arr[i]=Number(v & 0xFFn); v >>= 8n; }
+  return arr;
+}
+function bigEndianBytesToUint64(bytes){
+  let v = 0n;
+  for(let i=0;i<bytes.length;i++){ v = (v<<8n) + BigInt(bytes[i]); }
+  return Number(v); // if >2^53 may lose precision, but images can't hold that much realistically
+}
+
+function toBits(u8){
+  const bits = [];
+  for(const b of u8){
+    for(let i=7;i>=0;i--){ bits.push((b>>i)&1); }
+  }
+  return bits;
+}
+function bitsToBytes(bits){
+  const out = new Uint8Array(Math.ceil(bits.length/8));
+  for(let i=0;i<bits.length;i++){
+    const byteIndex = Math.floor(i/8);
+    out[byteIndex] = (out[byteIndex]<<1) | bits[i];
+    if(i%8===7){} // continues automatically
+  }
+  // fix left-shift: because we appended progressively, we must fix bytes where bits length not multiple of 8
+  // But above approach produces correct bytes when full bytes. For safety, recompute:
+  const out2 = new Uint8Array(Math.floor(bits.length/8));
+  for(let i=0;i<out2.length;i++){
+    let val=0;
+    for(let j=0;j<8;j++){
+      val = (val<<1) | bits[i*8 + j];
+    }
+    out2[i]=val;
+  }
+  return out2;
+}
+
+function downloadBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 1500);
+}
+
+function showStatus(msg, type='info'){
+  const el = encodeStatus;
+  el.style.display='block';
+  el.className = 'status';
+  if(type==='error'){ el.classList.add('error'); el.textContent = msg; }
+  else if(type==='success'){ el.classList.add('success'); el.textContent = msg; }
+  else { el.textContent = msg; }
+}
+
+function showDecodeStatus(msg, type='info'){
+  const el = decodeStatus;
+  el.style.display='block';
+  el.className = 'status';
+  if(type==='error'){ el.classList.add('error'); el.textContent = msg; }
+  else if(type==='success'){ el.classList.add('success'); el.textContent = msg; }
+  else { el.textContent = msg; }
+}
+
+// Estimate capacity
+estimateBtn.addEventListener('click', ()=>{
+  const file = coverFileEl.files[0];
+  if(!file){ capInfo.textContent = 'Загрузите PNG-изображение сначала'; return; }
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  img.onload = ()=>{ const cap = img.width * img.height * 3 / 8; capInfo.textContent = `Вместимость: ${Math.floor(cap).toLocaleString()} байт (${img.width}×${img.height})`; URL.revokeObjectURL(url); };
+  img.onerror = ()=>{ capInfo.textContent = 'Не удалось прочитать изображение'; URL.revokeObjectURL(url); };
+  img.src = url;
+});
+
+// ENCODE
+encodeBtn.addEventListener('click', async ()=>{
+  encodeStatus.style.display='none'; encodeStatus.className='status';
+  const cover = coverFileEl.files[0]; const secret = secretFileEl.files[0];
+  const password = encPassEl.value || '';
+  const iterations = parseInt(kdfIterEl.value) || 200000;
+  if(!cover || !secret){ showStatus('Загрузите и изображение, и файл для встраивания', 'error'); return; }
+  if(password.length < 4){ showStatus('Введите пароль (рекомендуется 12+ символов)', 'error'); return; }
+
+  showStatus('Чтение файлов...');
+  try {
+    const coverImg = await fileToImage(cover);
+    const {width,height, imageData} = await imageToImageData(coverImg);
+    const capacityBits = width * height * 3;
+    const capacityBytes = Math.floor(capacityBits / 8);
+
+    const secretBytes = new Uint8Array(await secret.arrayBuffer());
+    const enc = await encryptWithPassword(secretBytes.buffer, password, iterations);
+
+    // header: 4 bytes name len + name bytes + 8 bytes enc len
+    const nameBytes = new TextEncoder().encode(secret.name);
+    const header = new Uint8Array(4 + nameBytes.length + 8);
+    const dv = new DataView(header.buffer);
+    dv.setUint32(0, nameBytes.length, false); // big-endian
+    header.set(nameBytes, 4);
+    header.set(uint64ToBigEndianBytes(enc.byteLength), 4 + nameBytes.length);
+
+    const payload = concatUint8([header.buffer, enc]);
+    if(payload.byteLength > capacityBytes){
+      showStatus(`Файл не помещается! Вместимость: ${capacityBytes.toLocaleString()} байт, требуется: ${payload.byteLength.toLocaleString()} байт`, 'error');
+      return;
+    }
+
+    showStatus('Встраивание... (может занять время для больших файлов)');
+    // convert payload to bits
+    const bits = toBits(new Uint8Array(payload));
+    // embed bits into imageData.data (RGBA)
+    const data = imageData.data; // Uint8ClampedArray
+    let bitIndex=0;
+    for(let px=0; px<width*height && bitIndex < bits.length; px++){
+      const base = px*4;
+      for(let ch=0; ch<3 && bitIndex < bits.length; ch++){
+        // set LSB
+        data[base + ch] = (data[base + ch] & 0xFE) | bits[bitIndex++];
+      }
+    }
+    // put data back to canvas
+    putImageDataToCanvas(imageData, width, height).then(blob=>{
+      downloadBlob(blob, 'hidden.png');
+      showStatus(`Готово — скачан hidden.png. Использовано ${payload.byteLength.toLocaleString()} байт из ${capacityBytes.toLocaleString()}`, 'success');
+    });
+  } catch(err){
+    console.error(err);
+    showStatus('Ошибка: ' + (err.message || err), 'error');
+  }
+});
+
+// DECODE
+decodeBtn.addEventListener('click', async ()=>{
+  decodeStatus.style.display='none'; decodeStatus.className='status';
+  const stego = stegoFileEl.files[0]; const password = decPassEl.value || '';
+  const iterations = parseInt(kdfIterEl.value) || 200000;
+  if(!stego){ showDecodeStatus('Загрузите stego-изображение', 'error'); return; }
+  if(password.length < 1){ showDecodeStatus('Введите пароль', 'error'); return; }
+
+  showDecodeStatus('Чтение изображения...');
+  try {
+    const img = await fileToImage(stego);
+    const {width, height, imageData} = await imageToImageData(img);
+    const data = imageData.data;
+    // extract all bits from RGB channels
+    const bits = [];
+    for(let px=0; px<width*height; px++){
+      const base = px*4;
+      bits.push(data[base] & 1);
+      bits.push(data[base+1] & 1);
+      bits.push(data[base+2] & 1);
+    }
+    // convert first bytes to arraybyte to parse header
+    const bytes = bitsToBytes(bits);
+    // read header
+    if(bytes.length < 4) throw new Error('Image too small or no payload');
+    const dv = new DataView(bytes.buffer);
+    const nameLen = dv.getUint32(0, false);
+    const minHeaderLen = 4 + nameLen + 8;
+    if(bytes.length < minHeaderLen) throw new Error('Header truncated or wrong');
+    const nameBytes = new Uint8Array(bytes.buffer, 4, nameLen);
+    const filename = new TextDecoder().decode(nameBytes);
+    const encLenBytes = new Uint8Array(bytes.buffer, 4 + nameLen, 8);
+    const encLen = bigEndianBytesToUint64(encLenBytes);
+    const totalNeeded = minHeaderLen + encLen;
+    if(bytes.length < totalNeeded) throw new Error('Payload truncated: not enough data in image');
+    const encBlob = bytes.slice(minHeaderLen, minHeaderLen + encLen);
+    showDecodeStatus('Декодирование и расшифровка...');
+    const plain = await decryptWithPassword(encBlob.buffer, password, iterations);
+    // download file
+    const blob = new Blob([plain]);
+    downloadBlob(blob, filename || 'extracted.bin');
+    showDecodeStatus(`Файл извлечён: ${filename}`, 'success');
+  } catch(err){
+    console.error(err);
+    showDecodeStatus('Ошибка: ' + (err.message || err), 'error');
+  }
+});
+
+// Helpers: image -> ImageData
+function fileToImage(file){
+  return new Promise((res, rej)=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{ URL.revokeObjectURL(url); res(img); };
+    img.onerror = (e)=>{ URL.revokeObjectURL(url); rej(new Error('Не удалось загрузить изображение')); };
+    img.src = url;
+  });
+}
+
+function imageToImageData(img){
+  return new Promise((res)=>{
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width; canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img,0,0);
+    const imageData = ctx.getImageData(0,0,canvas.width,canvas.height);
+    res({width:canvas.width, height:canvas.height, imageData});
+  });
+}
+
+function putImageDataToCanvas(imageData, width, height){
+  return new Promise((res)=>{
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.putImageData(imageData,0,0);
+    canvas.toBlob(blob=>res(blob), 'image/png');
+  });
+}
+
+// utility conversions used above
+function uint64ToBigEndianBytes(n){
+  let v = BigInt(n);
+  const arr = new Uint8Array(8);
+  for(let i=7;i>=0;i--){ arr[i] = Number(v & 0xFFn); v >>= 8n; }
+  return arr;
+}
+function bigEndianBytesToUint64(bytes){
+  let v = 0n;
+  for(let i=0;i<bytes.length;i++){ v = (v<<8n) + BigInt(bytes[i]); }
+  return Number(v);
+}
+function toBits(u8){ const bits=[]; for(const b of u8){ for(let i=7;i>=0;i--) bits.push((b>>i)&1); } return bits; }
+function bitsToBytes(bits){
+  const out = new Uint8Array(Math.floor(bits.length/8));
+  for(let i=0;i<out.length;i++){
+    let val=0;
+    for(let j=0;j<8;j++){ val = (val<<1) | bits[i*8+j]; }
+    out[i]=val;
+  }
+  return out;
+}
+
+// small concat
+function concatUint8(arrays){
+  let total=0; arrays.forEach(a=>total+=a.byteLength);
+  const out = new Uint8Array(total);
+  let offset=0; arrays.forEach(a=>{ out.set(new Uint8Array(a), offset); offset+=a.byteLength; });
+  return out;
+}
+
+// async wrappers for crypto used above
+async function encryptWithPassword(plain, password, iterations){
+  return await _encrypt_data_async(plain, password, iterations);
+}
+async function decryptWithPassword(encBuffer, password, iterations){
+  return await _decrypt_data_async(encBuffer, password, iterations);
+}
+
+// implementations using WebCrypto
+async function _encrypt_data_async(dataBuffer, password, iterations){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations, hash:'SHA-256'}, keyMaterial, {name:'AES-GCM', length:256}, true, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, dataBuffer);
+  return concatUint8([salt.buffer, iv.buffer, ct]);
+}
+
+async function _decrypt_data_async(buffer, password, iterations){
+  // buffer: ArrayBuffer or Uint8Array
+  const u = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if(u.length < 16+12+16) throw new Error('Encrypted blob too short');
+  const salt = u.slice(0,16);
+  const iv = u.slice(16,28);
+  const ct = u.slice(28);
+  const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations, hash:'SHA-256'}, keyMaterial, {name:'AES-GCM', length:256}, true, ['decrypt']);
+  try {
+    const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv:iv}, key, ct);
+    return new Uint8Array(plain);
+  } catch(e){
+    throw new Error('Wrong password or corrupted data');
+  }
+}
+
+</script>
+</body>
+</html>
